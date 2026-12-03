@@ -45,6 +45,7 @@
 
             main {
                 margin-top: 100px;
+                padding-bottom: 50px;
                 display: flex;
                 flex-direction: column;
                 align-items: center;
@@ -99,6 +100,25 @@
                 div.filters {
                     display: flex;
                     gap: 10px;
+                    margin-bottom: 20px;
+                    align-items: center;
+                    input, select {
+                        padding: 8px;
+                        border: 1px solid #4E2582;
+                        border-radius: 5px;
+                    }
+                    button {
+                        margin-top: 0;
+                    }
+                }
+                div.record {
+                    border: 1px solid #4E2582;
+                    border-radius: 10px;
+                    padding: 15px;
+                    margin-bottom: 15px;
+                    button {
+                        margin-right: 5px;
+                    }
                 }
             }
 
@@ -159,6 +179,7 @@
             <h1>Beta Rho Hours Tracker</h1>
             <section id="log">
                 <h2>Log Hours</h2>
+                <p id="message"></p>
                 <form id="hoursForm">
                     <label for="name">Name</label>
                     <input type="text" id="name">
@@ -183,7 +204,7 @@
                     <label for="description">Description</label>
                     <input type="text" id="description">
 
-                    <button type="submit" id="submit">Submit</button>
+                    <button type="button" id="submit">Submit</button>
                 </form>
             </section>
 
@@ -206,12 +227,167 @@
                         <option value="scholarship">Scholarship</option>
                         <option value="fellowship">Fellowship</option>
                     </select>
+                    <button type="button" id="searchButton">Search</button>
                 </div>
+                <div id="recordsList"></div>
             </section>
         </main>
 
         <footer class="small">
             <p>&copy; 2026 Phi Sigma Pi - Beta Rho</p>
         </footer>
+
+        <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+        <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+        <script>
+            // Firebase configuration
+            const firebaseConfig = {
+                // settings
+            };
+
+            // Connect to Firebase
+            firebase.initializeApp(firebaseConfig);
+
+            // Connect to Firestore
+            const db = firebase.firestore();
+
+            // DOM manipulation
+            const form = document.getElementById('hoursForm');
+            const name = document.getElementById('name');
+            const activity = document.getElementById('activity');
+            const category = document.getElementById('category');
+            const date = document.getElementById('date');
+            const hours = document.getElementById('hours');
+            const description = document.getElementById('description');
+            const submit = document.getElementById('submit');
+            const message = document.getElementById('message');
+            const search = document.getElementById('search');
+            const filterCategory = document.getElementById('filterCategory');
+            const searchButton = document.getElementById('searchButton');
+            const recordsList = document.getElementById('recordsList');
+
+            let editingId = null;
+
+            async function loadRecords() {
+                try {
+                    const allRecords = await db.collection('serviceHours').get();
+                    recordsList.textContent = "";
+
+                    let total = 0;
+                    let service = 0;
+                    let scholarship = 0;
+                    let fellowship = 0;
+
+                    allRecords.forEach(doc => {
+                        const data = doc.data();
+
+                        // application summary
+                        total += data.hours;
+                        if (data.category === "service") {
+                            service += data.hours;
+                        } else if (data.category === "scholarship") {
+                            scholarship += data.hours;
+                        } else {
+                            fellowship += data.hours;
+                        }
+
+                        // search
+                        const text = search.value.toLowerCase();
+                        if (!data.name.toLowerCase().includes(text) && !data.activity.toLowerCase().includes(text)) {
+                            return;
+                        }
+                        // filtering
+                        if (filterCategory.value !== "all" && filterCategory.value !== data.category) {
+                            return;
+                        }
+
+                        // dynamic content creation
+                        const record = document.createElement('div');
+                        record.className = "record";
+
+                        const title = document.createElement('h3');
+                        title.textContent = data.activity;
+
+                        const info = document.createElement('p');
+                        info.textContent = `Name: ${data.name} | Category: ${data.category} | Date: ${data.date} | Hours: ${data.hours} | Description: ${data.description}`;
+
+                        const editButton = document.createElement('button');
+                        editButton.textContent = "Edit";
+                        editButton.addEventListener('click', function(event) { // event handling
+                            name.value = data.name;
+                            activity.value = data.activity;
+                            category.value = data.category;
+                            date.value = data.date;
+                            hours.value = data.hours;
+                            description.value = data.description;
+                            editingId = doc.id;
+                            submit.textContent = "Update";
+                        });
+
+                        const deleteButton = document.createElement('button');
+                        deleteButton.textContent = "Delete";
+                        deleteButton.addEventListener('click', async function(event) { // event handling
+                            await db.collection('serviceHours').doc(doc.id).delete();
+                            message.textContent = "Record deleted";
+                            loadRecords();
+                        });
+
+                        record.appendChild(title);
+                        record.appendChild(info);
+                        record.appendChild(editButton);
+                        record.appendChild(deleteButton);
+                        recordsList.appendChild(record);
+                    });
+
+                    document.getElementById('totalHours').textContent = total;
+                    document.getElementById('serviceHours').textContent = service;
+                    document.getElementById('scholarshipHours').textContent = scholarship;
+                    document.getElementById('fellowshipHours').textContent = fellowship;
+                } catch (error) {
+                    console.error(error);
+                }
+            }
+
+            submit.addEventListener('click', async function(event) {
+                // form validation
+                if (name.value === "" || activity.value === "" || category.value === "" || date.value === "" || hours.value === "") {
+                    message.textContent = "Fill out all fields";
+                    return;
+                }
+
+                try {
+                    const data = {
+                        name: name.value,
+                        activity: activity.value,
+                        category: category.value,
+                        date: date.value,
+                        hours: Number(hours.value),
+                        description: description.value
+                    };
+
+                    if (editingId === null) {
+                        await db.collection('serviceHours').add(data);
+                        message.textContent = "Hours logged";
+                    } else {
+                        await db.collection('serviceHours').doc(editingId).update(data);
+                        message.textContent = "Record updated";
+                        editingId = null;
+                        submit.textContent = "Submit";
+                    }
+
+                    form.reset();
+                    loadRecords();
+                } catch (error) {
+                    console.error(error);
+                }
+            });
+
+            // search
+            searchButton.addEventListener('click', function(event) {
+                loadRecords();
+            });
+
+            loadRecords();
+        </script>
     </body>
 </html>
